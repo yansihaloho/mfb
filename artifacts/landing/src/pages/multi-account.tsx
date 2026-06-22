@@ -4,17 +4,17 @@ import { useAuth } from "@/hooks/useAuth";
 
 const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
 
-interface Account {
-  id: string;
-  name: string;
-  avatar: string;
-  addedAt: string;
-}
+const TOOLS = [
+  { id: "post_like", label: "Auto Like Post" },
+  { id: "post_comment", label: "Auto Comment" },
+  { id: "post_share", label: "Auto Share" },
+  { id: "friend_add", label: "Add Friend" },
+  { id: "group_post", label: "Post ke Grup" },
+  { id: "page_like", label: "Like Page" },
+];
 
-interface MultiLog {
-  ts: string;
-  msg: string;
-}
+interface Account { id: string; name: string; avatar: string; userId: string; }
+interface MultiLog { ts: string; msg: string; }
 
 export default function MultiAccount() {
   const { user } = useAuth();
@@ -25,9 +25,10 @@ export default function MultiAccount() {
   const [error, setError] = useState<string | null>(null);
   const [runningTaskId, setRunningTaskId] = useState<string | null>(null);
   const [selectedTool, setSelectedTool] = useState("post_like");
-  const [targetUrl, setTargetUrl] = useState("");
+  const [paramValues, setParamValues] = useState<Record<string, string>>({});
   const [multiLogs, setMultiLogs] = useState<MultiLog[]>([]);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loggedRef = useRef<Set<string>>(new Set());
 
   async function fetchAccounts() {
     try {
@@ -41,9 +42,7 @@ export default function MultiAccount() {
     } catch {}
   }
 
-  useEffect(() => {
-    fetchAccounts();
-  }, []);
+  useEffect(() => { fetchAccounts(); }, []);
 
   useEffect(() => {
     if (!runningTaskId) return;
@@ -55,12 +54,13 @@ export default function MultiAccount() {
         if (res.ok) {
           const data = await res.json();
           const allTasks: any[] = data.tasks ?? [];
-          const tracked = allTasks.filter((t: any) => runningTaskId.split(",").includes(t.id));
-          const anyRunning = tracked.some((t: any) => t.status === "running");
+          const ids = runningTaskId.split(",");
+          const tracked = allTasks.filter((t) => ids.includes(t.id));
+          const anyRunning = tracked.some((t) => t.status === "running");
           if (!anyRunning && tracked.length > 0) {
             setRunningTaskId(null);
             clearInterval(interval);
-            const doneCount = tracked.filter((t: any) => t.status === "done").length;
+            const doneCount = tracked.filter((t) => t.status === "done").length;
             addMultiLog(`✅ Semua task selesai: ${doneCount}/${tracked.length} berhasil`);
           }
           for (const task of tracked) {
@@ -75,7 +75,6 @@ export default function MultiAccount() {
     return () => clearInterval(interval);
   }, [runningTaskId]);
 
-  const loggedRef = useRef<Set<string>>(new Set());
   function addMultiLog(taskIdOrMsg: string, msg?: string) {
     const actualMsg = msg ?? taskIdOrMsg;
     const key = msg ? `${taskIdOrMsg}:${msg}` : taskIdOrMsg;
@@ -113,6 +112,25 @@ export default function MultiAccount() {
     fetchAccounts();
   }
 
+  function buildParams(): Record<string, any> {
+    const p: Record<string, any> = {};
+    const v = paramValues;
+    if (["post_like", "post_comment", "post_share"].includes(selectedTool)) {
+      if (v.url?.trim()) p.url = v.url.trim();
+      if (v.count?.trim()) p.count = Number(v.count);
+      if (selectedTool === "post_comment" && v.text?.trim()) p.text = v.text.trim();
+    } else if (selectedTool === "friend_add") {
+      if (v.profileIds?.trim()) p.profileIds = v.profileIds.trim();
+      if (v.count?.trim()) p.count = Number(v.count);
+    } else if (selectedTool === "group_post") {
+      if (v.groupIds?.trim()) p.groupIds = v.groupIds.trim();
+      if (v.text?.trim()) p.text = v.text.trim();
+    } else if (selectedTool === "page_like") {
+      if (v.pageIds?.trim()) p.pageIds = v.pageIds.trim();
+    }
+    return p;
+  }
+
   async function runMultiTask() {
     setError(null);
     loggedRef.current.clear();
@@ -121,132 +139,133 @@ export default function MultiAccount() {
       const res = await fetch(`${BASE}/api/multi/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${user!.token}` },
-        body: JSON.stringify({ tool: selectedTool, params: { url: targetUrl } }),
+        body: JSON.stringify({ tool: selectedTool, params: buildParams() }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      const taskIds: string[] = data.taskIds ?? (data.taskId ? [data.taskId] : []);
-      setRunningTaskId(taskIds.join(",") || null);
-      addMultiLog(`▶ Task dimulai untuk ${accounts.length} akun (${taskIds.length} task)`);
+      const taskIds: string[] = data.taskIds ?? [];
+      setRunningTaskId(taskIds.join(","));
+      addMultiLog(`▶ ${taskIds.length} task dimulai untuk ${accounts.length} akun`);
     } catch (e: any) {
       setError(e.message);
     }
   }
 
+  const PARAM_FIELDS: Record<string, { field: string; label: string; placeholder: string; type?: string }[]> = {
+    post_like: [
+      { field: "url", label: "URL Post (opsional)", placeholder: "https://www.facebook.com/..." },
+      { field: "count", label: "Jumlah Like", placeholder: "10", type: "number" },
+    ],
+    post_comment: [
+      { field: "url", label: "URL Post", placeholder: "https://www.facebook.com/..." },
+      { field: "text", label: "Teks Komentar", placeholder: "Bagus sekali! 👍" },
+      { field: "count", label: "Jumlah", placeholder: "5", type: "number" },
+    ],
+    post_share: [
+      { field: "url", label: "URL Post", placeholder: "https://www.facebook.com/..." },
+      { field: "count", label: "Jumlah Share", placeholder: "3", type: "number" },
+    ],
+    friend_add: [
+      { field: "profileIds", label: "ID Profil (pisahkan enter)", placeholder: "100012345678\n987654321" },
+      { field: "count", label: "Batas Maks", placeholder: "10", type: "number" },
+    ],
+    group_post: [
+      { field: "groupIds", label: "ID Grup (pisahkan enter)", placeholder: "123456789\n987654321" },
+      { field: "text", label: "Isi Post", placeholder: "Halo semua! 👋" },
+    ],
+    page_like: [
+      { field: "pageIds", label: "ID Page (pisahkan enter)", placeholder: "123456789\n987654321" },
+    ],
+  };
+  const currentFields = PARAM_FIELDS[selectedTool] ?? [];
+
   return (
     <div className="min-h-screen bg-[#050a15] text-white">
-      <div className="scan-line" />
       <header className="border-b border-white/5 bg-black/20 backdrop-blur-sm sticky top-0 z-30">
-        <div className="max-w-4xl mx-auto px-4 h-14 flex items-center gap-4">
-          <button
-            onClick={() => navigate("/dashboard")}
-            className="text-gray-400 hover:text-white text-sm flex items-center gap-2 transition-colors"
-          >
-            ← Kembali
-          </button>
-          <span className="font-bold text-sm">Multi Akun</span>
+        <div className="max-w-7xl mx-auto px-4 h-14 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button onClick={() => navigate("/dashboard")} className="text-gray-400 hover:text-white text-sm flex items-center gap-1.5 transition-colors">
+              ← Dashboard
+            </button>
+            <span className="text-gray-700">/</span>
+            <span className="text-sm font-semibold">Multi Akun</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <img src={user?.avatar || "https://i.pravatar.cc/32"} className="w-7 h-7 rounded-full" alt="" />
+            <span className="text-sm text-gray-400 hidden sm:block">{user?.name}</span>
+          </div>
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-4 py-8 space-y-8">
-        <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-          <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">Tambah Akun</h2>
-          <div className="flex gap-3">
-            <input
-              type="text"
-              value={newToken}
-              onChange={(e) => setNewToken(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && newToken.trim() && addAccount()}
-              placeholder="EAABxxx... (Facebook Access Token)"
-              className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all"
-            />
-            <button
-              onClick={addAccount}
-              disabled={loading || !newToken.trim()}
-              className="bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white px-5 py-2.5 rounded-xl font-semibold text-sm transition-colors whitespace-nowrap"
-            >
-              {loading ? "…" : "+ Tambah"}
+      <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Akun */}
+        <div className="space-y-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Daftar Akun ({accounts.length})</h2>
+          <div className="space-y-2">
+            {accounts.length === 0 ? (
+              <div className="bg-white/3 border border-white/5 rounded-xl p-6 text-center text-gray-600 text-sm">Belum ada akun tambahan</div>
+            ) : accounts.map((acc) => (
+              <div key={acc.id} className="bg-white/5 border border-white/8 rounded-xl p-3 flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <img src={acc.avatar || "https://i.pravatar.cc/32"} className="w-8 h-8 rounded-full" alt="" />
+                  <div>
+                    <div className="text-sm font-semibold">{acc.name}</div>
+                    <div className="text-xs text-gray-600">{acc.userId}</div>
+                  </div>
+                </div>
+                <button onClick={() => removeAccount(acc.id)} className="text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors">Hapus</button>
+              </div>
+            ))}
+          </div>
+
+          <div className="bg-white/3 border border-white/8 rounded-xl p-4">
+            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Tambah Akun (Access Token)</label>
+            <textarea value={newToken} onChange={(e) => setNewToken(e.target.value)} placeholder="EAABxxx..." rows={2}
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-white placeholder-gray-600 text-xs font-mono resize-none focus:outline-none focus:ring-2 focus:ring-blue-500/50 mb-3" />
+            {error && <p className="text-red-400 text-xs mb-3">{error}</p>}
+            <button onClick={addAccount} disabled={loading || !newToken.trim()}
+              className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white py-2 rounded-xl text-sm font-semibold transition-colors">
+              {loading ? "Memproses…" : "+ Tambah Akun"}
             </button>
           </div>
-          {error && <p className="text-red-400 text-sm mt-3">{error}</p>}
         </div>
 
-        <div>
-          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">
-            Akun Terdaftar ({accounts.length})
-          </h2>
-          {accounts.length === 0 ? (
-            <div className="text-gray-600 text-sm text-center py-10 border border-white/5 rounded-2xl">
-              Belum ada akun tambahan
+        {/* Run Tool */}
+        <div className="space-y-5">
+          <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Jalankan Tool</h2>
+          <div className="bg-white/3 border border-white/8 rounded-xl p-4 space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Pilih Tool</label>
+              <select value={selectedTool} onChange={(e) => { setSelectedTool(e.target.value); setParamValues({}); }}
+                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none">
+                {TOOLS.map((t) => <option key={t.id} value={t.id} className="bg-gray-900">{t.label}</option>)}
+              </select>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {accounts.map((acc) => (
-                <div key={acc.id} className="bg-white/5 border border-white/8 rounded-xl px-4 py-3 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <img src={acc.avatar || "https://i.pravatar.cc/36"} className="w-8 h-8 rounded-full" alt="" />
-                    <div>
-                      <div className="text-sm font-semibold">{acc.name}</div>
-                      <div className="text-xs text-gray-600">ID: {acc.id}</div>
-                    </div>
-                  </div>
-                  <button
-                    onClick={() => removeAccount(acc.id)}
-                    className="text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              ))}
+            {currentFields.map((f) => (
+              <div key={f.field}>
+                <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-1.5">{f.label}</label>
+                <input type={f.type ?? "text"} value={paramValues[f.field] ?? ""} onChange={(e) => setParamValues((prev) => ({ ...prev, [f.field]: e.target.value }))}
+                  placeholder={f.placeholder} className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-gray-600 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/50" />
+              </div>
+            ))}
+            <button onClick={runMultiTask} disabled={!!runningTaskId || accounts.length === 0}
+              className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed text-white py-3 rounded-xl font-semibold text-sm transition-colors">
+              {runningTaskId ? "⏳ Sedang Berjalan…" : `▶ Jalankan ke ${accounts.length} Akun`}
+            </button>
+            {accounts.length === 0 && <p className="text-xs text-gray-600 text-center">Tambah akun dulu</p>}
+          </div>
+
+          {multiLogs.length > 0 && (
+            <div>
+              <h2 className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">Log</h2>
+              <div className="bg-white/3 border border-white/8 rounded-xl p-3 font-mono text-xs space-y-1 max-h-48 overflow-y-auto">
+                {multiLogs.map((l, i) => (
+                  <div key={i} className="text-gray-400"><span className="text-gray-600">[{l.ts}]</span> {l.msg}</div>
+                ))}
+              </div>
             </div>
           )}
         </div>
-
-        {accounts.length > 0 && (
-          <div className="bg-white/5 border border-white/10 rounded-2xl p-6">
-            <h2 className="text-sm font-semibold text-gray-400 uppercase tracking-wider mb-4">
-              Jalankan untuk Semua Akun
-            </h2>
-            <div className="grid grid-cols-2 gap-3 mb-4">
-              <select
-                value={selectedTool}
-                onChange={(e) => setSelectedTool(e.target.value)}
-                className="bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white text-sm focus:outline-none"
-              >
-                <option value="post_like">Auto Like</option>
-                <option value="post_comment">Auto Comment</option>
-                <option value="post_share">Auto Share</option>
-                <option value="friend_add">Add Friend</option>
-                <option value="group_post">Post ke Grup</option>
-                <option value="page_like">Like Page</option>
-              </select>
-              <input
-                type="text"
-                value={targetUrl}
-                onChange={(e) => setTargetUrl(e.target.value)}
-                placeholder="URL target (opsional)"
-                className="bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder-gray-600 text-sm focus:outline-none"
-              />
-            </div>
-            <button
-              onClick={runMultiTask}
-              disabled={!!runningTaskId}
-              className="w-full bg-blue-600 hover:bg-blue-500 disabled:opacity-40 text-white py-3 rounded-xl font-semibold text-sm transition-colors"
-            >
-              {runningTaskId ? "Menjalankan…" : `▶ Jalankan untuk ${accounts.length} Akun`}
-            </button>
-
-            {multiLogs.length > 0 && (
-              <div className="mt-4 bg-black/30 rounded-xl p-3 font-mono text-xs max-h-40 overflow-y-auto space-y-0.5">
-                {multiLogs.map((l, i) => (
-                  <div key={i} className={`${l.msg.includes("✅") || l.msg.includes("berhasil") ? "text-green-400" : l.msg.includes("❌") || l.msg.includes("Gagal") ? "text-red-400" : "text-gray-400"}`}>
-                    <span className="text-gray-600">[{l.ts}]</span> {l.msg}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
       </main>
     </div>
   );

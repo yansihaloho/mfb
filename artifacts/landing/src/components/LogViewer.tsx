@@ -1,22 +1,28 @@
 import { useEffect, useRef } from "react";
 
+function logClass(msg: string): string {
+  if (msg.includes("[ERR]") || msg.includes("❌") || msg.includes("Gagal") || msg.includes("Error"))
+    return "text-red-400";
+  if (msg.includes("[WARN]") || msg.includes("⚠️"))
+    return "text-yellow-400";
+  if (msg.includes("✅") || msg.includes("berhasil") || msg.includes("selesai"))
+    return "text-green-400";
+  if (msg.includes("🔒") || msg.includes("Dibatasi") || msg.includes("Skip") || msg.includes("↩️") || msg.includes("⏳"))
+    return "text-gray-500";
+  if (msg.includes("▶") || msg.includes("dimulai"))
+    return "text-blue-400";
+  return "text-gray-400";
+}
+
+function formatLog(raw: string): { time: string; tool: string; msg: string } {
+  const m = raw.match(/^\[(\d{2}:\d{2}:\d{2})\]\[([^\]]+)\]\s*(.*)/s);
+  if (m) return { time: m[1], tool: m[2], msg: m[3].trim() };
+  return { time: "", tool: "", msg: raw };
+}
+
 interface LogViewerProps {
   logs: string[];
   onClear: () => void;
-}
-
-function logClass(log: string): string {
-  if (log.includes("[ERR]") || log.includes("❌") || log.includes("Gagal") || log.includes("Error"))
-    return "text-red-400";
-  if (log.includes("[WARN]") || log.includes("⚠️"))
-    return "text-yellow-400";
-  if (log.includes("✅") || log.includes("berhasil") || log.includes("selesai"))
-    return "text-green-400";
-  if (log.includes("🔒") || log.includes("Dibatasi") || log.includes("Skip") || log.includes("↩️") || log.includes("⏳"))
-    return "text-gray-500";
-  if (log.includes("▶") || log.includes("dimulai"))
-    return "text-blue-400";
-  return "text-gray-400";
 }
 
 export default function LogViewer({ logs, onClear }: LogViewerProps) {
@@ -27,36 +33,39 @@ export default function LogViewer({ logs, onClear }: LogViewerProps) {
   }, [logs]);
 
   return (
-    <div className="bg-white/5 border border-white/8 rounded-2xl overflow-hidden flex flex-col" style={{ height: "460px" }}>
-      <div className="px-4 py-3 border-b border-white/5 flex items-center justify-between flex-shrink-0">
+    <div className="bg-white/3 border border-white/8 rounded-2xl flex flex-col h-[480px]">
+      <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 shrink-0">
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
+          <div className="w-2 h-2 rounded-full bg-green-400 animate-pulse" />
           <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Log Aktivitas</span>
           {logs.length > 0 && (
-            <span className="text-xs bg-white/10 text-gray-500 px-1.5 py-0.5 rounded-full">{logs.length}</span>
+            <span className="text-xs bg-white/10 text-gray-600 px-1.5 py-0.5 rounded-full">{logs.length}</span>
           )}
         </div>
-        {logs.length > 0 && (
-          <button
-            onClick={onClear}
-            className="text-xs text-gray-600 hover:text-gray-400 transition-colors"
-          >
-            Bersihkan
-          </button>
-        )}
+        <button onClick={onClear} className="text-xs text-gray-600 hover:text-gray-400 transition-colors">
+          Bersihkan
+        </button>
       </div>
+
       <div className="flex-1 overflow-y-auto p-3 font-mono text-xs space-y-0.5">
         {logs.length === 0 ? (
-          <p className="text-gray-700 italic p-1">Belum ada aktivitas…</p>
+          <div className="h-full flex items-center justify-center text-gray-700 italic">
+            Menunggu aktivitas…
+          </div>
         ) : (
-          logs.map((log, i) => (
-            <div
-              key={i}
-              className={`leading-relaxed py-0.5 px-1 rounded hover:bg-white/3 transition-colors ${logClass(log)}`}
-            >
-              {log}
-            </div>
-          ))
+          logs.map((log, i) => {
+            const { time, tool, msg } = formatLog(log);
+            return (
+              <div
+                key={i}
+                className={`leading-relaxed py-0.5 px-1 rounded hover:bg-white/3 transition-colors flex gap-1.5 ${logClass(msg || log)}`}
+              >
+                {time && <span className="text-gray-600 shrink-0">[{time}]</span>}
+                {tool && <span className="text-gray-500 shrink-0">[{tool}]</span>}
+                <span className="break-all">{msg || log}</span>
+              </div>
+            );
+          })
         )}
         <div ref={bottomRef} />
       </div>

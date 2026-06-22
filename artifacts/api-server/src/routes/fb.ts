@@ -8,7 +8,7 @@ import {
   finishTask,
   getTask,
 } from "../lib/task-manager.js";
-import { getProfile, TOOL_MAP } from "../lib/facebook.js";
+import { getProfile, getProfileFromCookies, TOOL_MAP } from "../lib/facebook.js";
 
 const router = Router();
 
@@ -30,6 +30,10 @@ const loginSchema = z.object({
   token: z.string().min(10),
 });
 
+const loginCookieSchema = z.object({
+  cookies: z.string().min(20),
+});
+
 router.post("/auth/login", async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -45,6 +49,24 @@ router.post("/auth/login", async (req, res) => {
   } catch (e: any) {
     req.log.warn({ err: e }, "Login failed");
     res.status(401).json({ error: e.message ?? "Login gagal" });
+  }
+});
+
+router.post("/auth/login-cookie", async (req, res) => {
+  const parsed = loginCookieSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "cookies diperlukan" });
+    return;
+  }
+  try {
+    const { createSession } = await import("../lib/sessions.js");
+    const profile = await getProfileFromCookies(parsed.data.cookies);
+    const avatar = profile.picture?.data?.url ?? "";
+    const session = createSession(profile.id, parsed.data.cookies, profile.name, avatar);
+    res.json({ token: session.token, userId: session.userId, name: session.name, avatar });
+  } catch (e: any) {
+    req.log.warn({ err: e }, "Cookie login failed");
+    res.status(401).json({ error: e.message ?? "Login cookie gagal" });
   }
 });
 
