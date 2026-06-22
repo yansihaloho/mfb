@@ -65,7 +65,7 @@ export function finishTask(id: string, status: "done" | "error" = "done", error?
 export function addTaskLog(id: string, message: string): void {
   const task = tasks.get(id);
   if (!task) return;
-  task.logs.push(`[${new Date().toISOString()}] ${message}`);
+  task.logs.push(message);
 }
 
 export function setTaskProgress(id: string, progress: number): void {

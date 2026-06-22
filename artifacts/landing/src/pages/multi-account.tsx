@@ -13,7 +13,7 @@ const TOOLS = [
   { id: "page_like", label: "Like Page" },
 ];
 
-interface Account { id: string; name: string; avatar: string; userId: string; }
+interface Account { id: string; name: string; avatar: string; addedAt: number; }
 interface MultiLog { ts: string; msg: string; }
 
 export default function MultiAccount() {
@@ -210,7 +210,7 @@ export default function MultiAccount() {
                   <img src={acc.avatar || "https://i.pravatar.cc/32"} className="w-8 h-8 rounded-full" alt="" />
                   <div>
                     <div className="text-sm font-semibold">{acc.name}</div>
-                    <div className="text-xs text-gray-600">{acc.userId}</div>
+                    <div className="text-xs text-gray-600">{acc.id}</div>
                   </div>
                 </div>
                 <button onClick={() => removeAccount(acc.id)} className="text-xs text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg transition-colors">Hapus</button>
